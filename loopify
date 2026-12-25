@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# loopify: loop a video (YouTube URL or local file) to a target duration.
+# Usage: loopify [-d HOURS] [-o OUT.mp4] [-r] SOURCE
+#   -d HOURS  target length in hours (default 10, decimals OK)
+#   -o OUT    output file (default: <title>_<hours>h.mp4 in current dir)
+#   -r        re-encode (h264/aac) for a clean seam. Default is stream copy: fast, tiny CPU, may glitch at seams.
+set -euo pipefail
+
+hours=10
+out=""
+reencode=0
+while getopts "d:o:rh" opt; do
+  case $opt in
+    d) hours=$OPTARG ;;
+    o) out=$OPTARG ;;
+    r) reencode=1 ;;
+    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  esac
+done
+shift $((OPTIND - 1))
+src=${1:-}
+[ -n "$src" ] || { echo "error: SOURCE required" >&2; exit 1; }
+
+for t in ffmpeg ffprobe; do
+  command -v "$t" >/dev/null || { echo "error: $t not found" >&2; exit 1; }
+done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+if [[ "$src" =~ ^https?:// ]]; then
+  command -v yt-dlp >/dev/null || { echo "error: yt-dlp not found" >&2; exit 1; }
+  title=$(yt-dlp --no-warnings --print title "$src" | head -1)
+  yt-dlp --no-warnings --no-simulate \
+    -f "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b" \
+    --merge-output-format mp4 -o "$work/src.%(ext)s" "$src" >&2
+  file="$work/src.mp4"
+else
+  [ -f "$src" ] || { echo "error: file not found: $src" >&2; exit 1; }
+  file=$src
+  title=$(basename "${src%.*}")
+fi
+
+if [ -z "$out" ]; then
+  slug=$(printf '%s' "$title" | tr -c 'A-Za-z0-9\n' '_' | sed 's/__*/_/g; s/^_//; s/_$//')
+  out="${slug}_${hours}h.mp4"
+fi
+
+dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$file")
+target=$(awk -v h="$hours" 'BEGIN{printf "%.3f", h*3600}')
+# -stream_loop N plays the input N+1 times.
+loops=$(awk -v d="$dur" -v t="$target" 'BEGIN{n=int(t/d); if (n*d < t) n++; print n}')
+echo "clip ${dur}s -> ${target}s: ${loops} extra repeats" >&2
+
+if [ "$reencode" = 1 ]; then
+  codec=(-c:v libx264 -preset veryfast -crf 23 -c:a aac)
+else
+  codec=(-c copy)
+fi
+
+ffmpeg -v error -stats -y -stream_loop "$loops" -i "$file" "${codec[@]}" \
+  -t "$target" -movflags +faststart "$out"
+
+echo "done: $out ($(du -h "$out" | cut -f1))" >&2
