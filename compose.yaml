@@ -1,0 +1,9 @@
+services:
+  loopify:
+    build: .
+    image: loopify:local
+    volumes:
+      # Output files appear in ./out on the host.
+      - ./out:/out
+      # Optional: mount a folder of local clips, then pass /in/<file> as SOURCE.
+      - ./in:/in:ro

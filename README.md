@@ -15,6 +15,7 @@ The source can be a YouTube URL or a local file. The tool is one Bash script.
 - Offers re-encode mode (`-r`) for a clean seam between repeats.
 - Names the output file from the video title.
 - Deletes its temporary download when it finishes.
+- Ships a Dockerfile and Compose file, so you can run it with no local tools.
 
 ## Requirements
 
@@ -34,6 +35,36 @@ The source can be a YouTube URL or a local file. The tool is one Bash script.
    ```bash
    ln -s "$PWD/loopify/loopify" ~/.local/bin/loopify
    ```
+
+## Run with Docker (no local install)
+
+The image bundles `ffmpeg`, `yt-dlp`, a JavaScript runtime (`deno`, which yt-dlp needs
+for YouTube), and the script. You need only Docker or Podman.
+
+1. Build the image:
+   ```bash
+   docker build -t loopify .
+   ```
+2. Run it. Output files appear in the directory you mount at `/out`:
+   ```bash
+   mkdir -p out
+   docker run --rm -v "$PWD/out:/out" loopify -d 10 "https://www.youtube.com/watch?v=qIVgJ8wWElE"
+   ```
+3. To loop a local file, mount its folder at `/in` and pass the path inside the container:
+   ```bash
+   docker run --rm -v "$PWD/out:/out" -v "$PWD/clips:/in:ro" loopify -d 10 /in/clip.mp4
+   ```
+
+With Compose, `./out` holds output and `./in` holds local clips:
+
+```bash
+mkdir -p out in
+docker compose run --rm loopify -d 10 "https://www.youtube.com/watch?v=qIVgJ8wWElE"
+```
+
+The container accepts the same options as the script (see Usage). `podman` works
+with the same commands. YouTube changes often and breaks old yt-dlp versions.
+Rebuild with `docker build --no-cache -t loopify .` to get the latest yt-dlp.
 
 ## Usage
 
@@ -98,6 +129,8 @@ from high-bitrate sources.
 - Playback of the 10-hour file in every player is not verified. One test checked the
   file length with `ffprobe`: 36000.04 seconds.
 - Re-encode mode (`-r`) is not tested.
+- The Docker image is tested with Podman on an Apple silicon Mac, for one local file and
+  one URL. Docker itself and `compose.yaml` are not tested.
 - The tool does not trim, crossfade, or reverse the clip.
 - Respect the copyright and terms of service of the content you download.
 
